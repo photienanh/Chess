@@ -3,7 +3,8 @@ This is a Chess game project built with Python and Pygame. The project supports 
 ## Features
 - Graphical interface using Pygame.
 - Supports single-player (vs AI) and two-player modes.
-- AI uses Minimax algorithm with board evaluation.
+- **AI strength: about 3000 Elo**, measured against Stockfish ([details](#ai-strength)).
+- AI uses a C++ alpha-beta engine whose neural-network evaluation was learned by reinforcement learning (self-play). Falls back to a Python Minimax AI if the engine is not built.
 - Full chess rules: castling, pawn promotion, en passant, checkmate, stalemate.
 - Undo moves and reset the board.
 - Highlights valid moves, last move, and special states (checkmate, stalemate).
@@ -14,8 +15,15 @@ Chess/
 │   └── [wp.png, wR.png, ...]
 ├── ChessMain.py           # Main file: GUI and game loop
 ├── ChessEngine.py         # Handles logic, state, and chess rules
-├── Evalute.py             # Board evaluation for AI
-└── SmartMoveFinder.py     # AI algorithm to find the best move
+├── SmartMoveFinder.py     # Picks the AI move: C++ engine first, Python minimax as fallback
+├── EngineClient.py        # Talks to the C++ engine (UCI)
+├── Evalute.py             # Board evaluation for the fallback AI
+└── engine/                # C++ engine and RL training
+    ├── src/               # chess.h (rules), nnue.h (network), search.h, main.cpp (UCI, self-play), trainer.cpp
+    ├── nets/best.nnue     # Trained network, embedded into the engine at build time
+    ├── rl.sh              # RL loop: self-play -> train -> match -> repeat
+    ├── match.sh           # Network vs network
+    └── elo.sh             # Elo measurement against Stockfish (limited strength)
 ```
 ## Main Files Explained
 
@@ -23,14 +31,19 @@ Chess/
 - **ChessEngine.py**: Stores board state, checks rules, generates valid moves.
 - **Evalute.py**: Evaluates the board for the AI based on piece value and position.
 - **SmartMoveFinder.py**: Minimax (with alpha-beta pruning) algorithm for AI move selection.
+- **EngineClient.py**: Runs `engine/uetchess`. `MOVE_TIME_MS` sets the thinking time per move.
 - **images/**: Contains chess piece images (png).
 
 ## Installation
-### Option 1: Run the standalone `Chess.exe` (Recommended for Windows users)
+### Option 1: Download the app (Windows, Linux, macOS)
 
 1. Go to the [Releases](https://github.com/photienanh/Chess/releases) page.
-2. Download the latest version of `Chess.exe`.
-3. Double-click the file to play – No Python or Pygame installation required!
+2. Download the latest file for your computer:
+   - Windows: `Chess.exe`
+   - Linux (x86-64): `Chess-linux-x64.tar.gz`
+   - macOS with Apple chip: `Chess-macos-arm64.zip`
+   - macOS with Intel chip: `Chess-macos-x64.zip`
+3. Extract it if needed, then double-click to play. The app is not code-signed, so Windows and macOS may show a warning the first time – No Python or Pygame installation required!
 ### Option 2: Run from source code (requires Python)
 #### 1. Clone the repository
 ```bash
@@ -41,6 +54,11 @@ Alternatively, download the ZIP file from GitHub and extract it.
 Ensure Python (version >=3.7) is installed. If not, you can download and install it from the [official Python website](https://www.python.org/downloads/). Then, install the required library:
 ```bash
 pip install pygame
+```
+#### 3. Build the AI engine
+Requires `g++` with C++20 support (Linux). Without this step the game still runs, using the much weaker Python AI.
+```bash
+make -C engine
 ```
 ## Usage
 
@@ -58,6 +76,27 @@ pip install pygame
    - Undo a move by pressing `z`.
    - Reset the board by pressing `r`.
    - When a pawn is promoted, select the piece you want to promote to.
+## How the AI was trained
+1. Generation 0 knows only the rules and the piece values 1/3/3/5/9. It plays against itself from random openings.
+2. A small network (768 inputs per side, 256 hidden units, 8 output buckets) is trained from random weights. The target for each position mixes the game result with the engine's own search score.
+3. The engine plays itself again with the new network, producing better data, and the loop repeats.
+
+No human games and no evaluations from other engines are used. Everything runs on the CPU. Stockfish is used only to measure strength.
+
+To continue training (needs `eng`, `trainer`, [fastchess](https://github.com/Disservin/fastchess) and Stockfish in `~/.cache/uetchess-rl`, or set `TOOLS`):
+```bash
+make -C engine uetchess trainer   # copy uetchess as "eng", and trainer, into the tools folder
+engine/rl.sh 0 5                  # first and last generation
+```
+## AI strength
+The engine plays at about **3000 Elo** on the scale of Stockfish's `UCI_Elo` setting. This is not a FIDE or CCRL rating. Results of 100 games per level (`engine/elo.sh`):
+
+| Stockfish `UCI_Elo` | Win | Draw | Loss | Score |
+|---|---|---|---|---|
+| 2500 | 97 | 1 | 2 | 97.5% |
+| 2800 | 66 | 7 | 27 | 69.5% |
+| 3000 | 45 | 17 | 38 | 53.5% |
+| 3190 | 19 | 24 | 57 | 31.0% |
 ## Contribution
 Contributions are welcome! To contribute:
 - Fork the repository.
