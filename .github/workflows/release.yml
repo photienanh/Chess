@@ -1,11 +1,18 @@
 # Build app cho Windows, Linux, macOS.
 # - Đẩy tag v* (vd: git tag v2.0 && git push origin v2.0): build rồi đưa lên Releases.
+# - Đẩy code lên main: chỉ build thử, bỏ qua nếu chỉ sửa tài liệu.
 # - Bấm "Run workflow" trong tab Actions: chỉ build thử, tải kết quả ở mục Artifacts.
 name: Build app
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
+    paths: # chỉ áp dụng cho main, đẩy tag thì luôn build
+      - "*.py"
+      - "images/**"
+      - "engine/**"
+      - ".github/workflows/release.yml"
   workflow_dispatch:
 
 permissions:
