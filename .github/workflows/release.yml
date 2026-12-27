@@ -79,6 +79,8 @@ jobs:
             pyinstaller "${args[@]}" --onefile --add-data "images:images" --add-binary "engine/uetchess.exe:engine" ChessMain.py
             mv dist/Chess.exe ${{ matrix.file }}
           elif [ "$RUNNER_OS" = Linux ]; then
+            # Python của GitHub còn thông tin debug, bỏ đi cho app nhẹ hơn khoảng 10 MB
+            find "$pythonLocation/lib" \( -name 'libpython3*.so*' -o -path '*/lib-dynload/*.so' \) -type f -exec sudo strip --strip-unneeded {} +
             pyinstaller "${args[@]}" --onefile --add-data "images:images" --add-binary "engine/uetchess:engine" ChessMain.py
             tar -C dist -czf ${{ matrix.file }} Chess
           else
