@@ -5,6 +5,8 @@ piece_value = {
     "K": 90000, "Q": 9000, "R": 5000, "B": 3300, "N": 3200, "p": 1000
 }
 
+# Các bảng dưới viết theo thứ tự hàng 0 = hàng cuối của phe mình. board[0] là phía đen,
+# nên bảng này đúng cho đen, còn trắng dùng bản lật ngược.
 pawnEvalWhite = [
     [0,  0,  0,  0,  0,  0,  0,  0],
     [5, 10, 10, -20, -20, 10, 10,  5],
@@ -15,7 +17,8 @@ pawnEvalWhite = [
     [50, 50, 50, 50, 50, 50, 50, 50],
     [0, 0, 0, 0, 0, 0, 0, 0]
 ]
-pawnEvalBlack = list(reversed(pawnEvalWhite))
+pawnEvalBlack = pawnEvalWhite
+pawnEvalWhite = list(reversed(pawnEvalBlack))
 
 knightEval = [
     [-50, -40, -30, -30, -30, -30, -40, -50],
@@ -38,7 +41,8 @@ bishopEvalWhite = [
     [-10, 0, 0, 0, 0, 0, 0, -10],
     [-20, -10, -10, -10, -10, -10, -10, -20]
 ]
-bishopEvalBlack = list(reversed(bishopEvalWhite))
+bishopEvalBlack = bishopEvalWhite
+bishopEvalWhite = list(reversed(bishopEvalBlack))
 
 rookEvalWhite = [
     [0, 0, 0, 5, 5, 0, 0, 0],
@@ -50,7 +54,8 @@ rookEvalWhite = [
     [5, 10, 10, 10, 10, 10, 10, 5],
     [0, 0, 0, 0, 0, 0, 0, 0]
 ]
-rookEvalBlack = list(reversed(rookEvalWhite))
+rookEvalBlack = rookEvalWhite
+rookEvalWhite = list(reversed(rookEvalBlack))
 
 queenEval = [
     [-20, -10, -10, -5, -5, -10, -10, -20],
@@ -67,16 +72,17 @@ kingEvalWhite = [
     [20, 30, 10, 0, 0, 10, 30, 20],
     [20, 20, 0, 0, 0, 0, 20, 20],
     [-10, -20, -20, -20, -20, -20, -20, -10],
-    [20, -30, -30, -40, -40, -30, -30, -20],
+    [-20, -30, -30, -40, -40, -30, -30, -20],
     [-30, -40, -40, -50, -50, -40, -40, -30],
     [-30, -40, -40, -50, -50, -40, -40, -30],
     [-30, -40, -40, -50, -50, -40, -40, -30],
     [-30, -40, -40, -50, -50, -40, -40, -30]
 ]
-kingEvalBlack = list(reversed(kingEvalWhite))
+kingEvalBlack = kingEvalWhite
+kingEvalWhite = list(reversed(kingEvalBlack))
 
 kingEvalEndGameWhite = [
-    [50, -30, -30, -30, -30, -30, -30, -50],
+    [-50, -30, -30, -30, -30, -30, -30, -50],
     [-30, -30,  0,  0,  0,  0, -30, -30],
     [-30, -10, 20, 30, 30, 20, -10, -30],
     [-30, -10, 30, 40, 40, 30, -10, -30],
@@ -85,7 +91,8 @@ kingEvalEndGameWhite = [
     [-30, -20, -10,  0,  0, -10, -20, -30],
     [-50, -40, -30, -20, -20, -30, -40, -50]
 ]
-kingEvalEndGameBlack = list(reversed(kingEvalEndGameWhite))
+kingEvalEndGameBlack = kingEvalEndGameWhite
+kingEvalEndGameWhite = list(reversed(kingEvalEndGameBlack))
 
 def evaluate_piece(piece, square, location, end_game) -> int:
     piece_type = piece

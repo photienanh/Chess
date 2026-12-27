@@ -3,7 +3,8 @@ import os
 import sys
 import ChessEngine, SmartMoveFinder, Evalute
 
-WIDTH = HEIGHT = 512  # Kích thước cửa sổ
+WIDTH = HEIGHT = 512  # Kích thước gốc của cửa sổ, setWindowSize() phóng to theo màn hình
+SCREEN_RATIO = 0.8  # Cửa sổ chiếm bao nhiêu phần chiều cao màn hình
 DIMENSION = 8  # Kích thước bảng cờ vua 8x8 ô
 SQ_SIZE = HEIGHT // DIMENSION  # Kích thước mỗi ô trên bàn cờ
 MAX_FPS = 15  # Số lần lặp trên 1 giây để cập nhật trạng thái trò chơi
@@ -22,17 +23,31 @@ def resource_path(relative_path):
            base_path = os.path.abspath(".")
        return os.path.join(base_path, relative_path)
 
+# Phóng to cửa sổ theo màn hình (gọi sau p.init())
+def setWindowSize():
+    global WIDTH, HEIGHT, SQ_SIZE
+    info = p.display.Info()
+    SQ_SIZE = max(64, int(min(info.current_w, info.current_h) * SCREEN_RATIO) // DIMENSION)
+    WIDTH = HEIGHT = SQ_SIZE * DIMENSION
+
+
+# Đổi độ dài thiết kế cho ô 64 pixel sang kích thước ô hiện tại
+def px(length):
+    return round(length * SQ_SIZE / 64)
+
+
 # Khởi tạo từ điển của các ảnh
 def loadImages():
     pieces = ['wp', 'wR', 'wN', 'wB', 'wK', 'wQ', 'bp', 'bR', 'bN', 'bB', 'bK', 'bQ']
     for piece in pieces:
-        IMAGES[piece] = p.transform.scale(p.image.load(resource_path("images/" + piece + ".png")), (50, 50))
+        IMAGES[piece] = p.transform.smoothscale(p.image.load(resource_path("images/" + piece + ".png")), (px(50), px(50)))
 
 
 # Xử lý dữ liệu đầu vào của người dùng và cập nhật đồ họa
 def main():
     global playerOne, playerTwo, running, onePlayer, choosePlayer
     p.init()  # Tạo môi trường để sd chức năng của Pygame
+    setWindowSize()
     screen = p.display.set_mode((WIDTH, HEIGHT))  # Hiển thị cửa số có kích thước WxH
     clock = p.time.Clock()
     screen.fill(p.Color("white"))  # Vẽ cửa sổ màu trắng
@@ -52,7 +67,7 @@ def main():
 
     buttons = [
         {
-            'rect': p.Rect(WIDTH / 2 - 200 / 2, HEIGHT / 2 - 100, 200, 50),  # Vẽ hình chữ nhật
+            'rect': p.Rect(WIDTH / 2 - px(200) / 2, HEIGHT / 2 - px(100), px(200), px(50)),  # Vẽ hình chữ nhật
             'text': 'AI Play',  # Văn bản
             'textColor': '#006400',  # Màu văn bản
             'textColorDown': '#B3EE3A',
@@ -63,7 +78,7 @@ def main():
                        'choosePlayer': False}
         },
         {
-            'rect': p.Rect(WIDTH / 2 - 200 / 2, HEIGHT / 2 - 25, 200, 50),
+            'rect': p.Rect(WIDTH / 2 - px(200) / 2, HEIGHT / 2 - px(25), px(200), px(50)),
             'text': 'One Player',
             'textColor': '#006400',
             'textColorDown': '#B3EE3A',
@@ -73,7 +88,7 @@ def main():
             'action': {'playerOne': True, 'playerTwo': False, 'running': True, 'onePlayer': True, 'choosePlayer': False}
         },
         {
-            'rect': p.Rect(WIDTH / 2 - 200 / 2, HEIGHT / 2 + 50, 200, 50),
+            'rect': p.Rect(WIDTH / 2 - px(200) / 2, HEIGHT / 2 + px(50), px(200), px(50)),
             'text': 'Two Player',
             'textColor': '#006400',
             'textColorDown': '#B3EE3A',
@@ -83,7 +98,7 @@ def main():
             'action': {'playerOne': True, 'playerTwo': True, 'running': True, 'onePlayer': False, 'choosePlayer': False}
         },
         {
-            'rect': p.Rect(WIDTH / 2 - 200 / 2, HEIGHT / 2 - 75, 200, 50),
+            'rect': p.Rect(WIDTH / 2 - px(200) / 2, HEIGHT / 2 - px(75), px(200), px(50)),
             'text': 'White',
             'textColor': 'white',
             'textColorDown': 'black',
@@ -93,7 +108,7 @@ def main():
             'action': {'playerOne': True, 'playerTwo': False, 'running': True, 'onePlayer': False, 'choosePlayer': False}
         },
         {
-            'rect': p.Rect(WIDTH / 2 - 200 / 2, HEIGHT / 2 + 25, 200, 50),
+            'rect': p.Rect(WIDTH / 2 - px(200) / 2, HEIGHT / 2 + px(25), px(200), px(50)),
             'text': 'Black',
             'textColor': 'black',
             'textColorDown': 'white',
@@ -235,9 +250,7 @@ def main():
                 SmartMoveFinder.DEPTH = 4
             else:
                 SmartMoveFinder.DEPTH = 3
-            AIMove = SmartMoveFinder.findBestMinimaxMove(gs, validMoves)
-            if AIMove is None:
-                AIMove = SmartMoveFinder.findRandomMove(validMoves)
+            AIMove = SmartMoveFinder.findBestMove(gs, validMoves)
             gs.makeMove(AIMove)
             moveMade = True
             animate = True
@@ -271,7 +284,7 @@ def drawButtonDown(screen, rect, text, textColorDown, buttonColorDown, borderCol
     border_width = 1
     p.draw.rect(screen, borderColor, rect, border_width)
     # Chỉnh phông chữ
-    font = p.font.SysFont('Calibri', 30, True, False)
+    font = p.font.SysFont('Calibri', px(30), True, False)
     # Đọc text
     textSurface = font.render(text, True, textColorDown)
     # Vẽ text ở giữa hình chữ nhật
@@ -283,7 +296,7 @@ def drawButton(screen, rect, text, textColor, buttonColor, borderColor):
     p.draw.rect(screen, buttonColor, rect)
     border_width = 1
     p.draw.rect(screen, borderColor, rect, border_width)
-    font = p.font.SysFont('Calibri', 30, True, False)
+    font = p.font.SysFont('Calibri', px(30), True, False)
     textSurface = font.render(text, True, textColor)
     textRect = textSurface.get_rect(center=rect.center)
     screen.blit(textSurface, textRect)
@@ -317,13 +330,13 @@ def highlightSquares(screen, gs, validMoves, sqSelected, moveLog):
                     # Đặt vị trí cho hình tròn
                     center = (move.endCol * SQ_SIZE + SQ_SIZE // 2, move.endRow * SQ_SIZE + SQ_SIZE // 2)
                     if move.pieceCaptured != '--' or move.enPassant:
-                        radius = 29
+                        radius = px(29)
                         p.draw.circle(screen, '#9C9C9C', center, radius)
                         color = colors[((move.endRow + move.endCol) % 2)]
-                        radius = 25
+                        radius = px(25)
                         p.draw.circle(screen, color, center, radius)
                         continue
-                    radius = 10
+                    radius = px(10)
                     # Vẽ hình tròn màu xám
                     p.draw.circle(screen, '#9C9C9C', center, radius)
 
@@ -338,7 +351,7 @@ def highlightSquares(screen, gs, validMoves, sqSelected, moveLog):
 
 
 def drawAlphabetNumber(screen):
-    font = p.font.SysFont("Calibri", 13, True, False)
+    font = p.font.SysFont("Calibri", px(13), True, False)
     for i, char in enumerate(range(ord('a'), ord('h') + 1)):
         # In chữ
         alphabet = font.render(chr(char), True, p.Color('#556B2F'))
@@ -347,7 +360,7 @@ def drawAlphabetNumber(screen):
 
         # In số
         number = font.render(str(i + 1), True, p.Color('#556B2F'))
-        numberLocation = p.Rect(0, SQ_SIZE * 7, WIDTH, HEIGHT).move((i + 1) * SQ_SIZE - 10, SQ_SIZE - 15)
+        numberLocation = p.Rect(0, SQ_SIZE * 7, WIDTH, HEIGHT).move((i + 1) * SQ_SIZE - px(10), SQ_SIZE - px(15))
         screen.blit(number, numberLocation)
 
 
@@ -445,16 +458,16 @@ def animateMove(move, screen, gs, clock):
 
 def drawText(screen, text, color):
     # Tạo phông chữ (phông chữ, cỡ chữ, in đậm, in nghiêng)
-    font = p.font.SysFont("Calibri", 32, True, False)
+    font = p.font.SysFont("Calibri", px(32), True, False)
     # Đọc text và màu
     textObject = font.render(text, 0, p.Color('black'))
     # Tạo hình chữ nhật tính từ góc trên bên trái (0,0) có kích thước WxH và di chuyển ra giữa màn hình
     textLocation = p.Rect(0, 0, WIDTH, HEIGHT).move(WIDTH / 2 - textObject.get_width() / 2,
                                                     HEIGHT / 2 - textObject.get_height() / 2)
     # Vẽ text với màu đen trước đó vị trí lệch với vị trí ban đầu sang phải 2, xuống 2
-    screen.blit(textObject, textLocation.move(2, 2))
+    screen.blit(textObject, textLocation.move(px(2), px(2)))
     textObject = font.render(text, 0, p.Color(color))
-    screen.blit(textObject, textLocation.move(3, 3))
+    screen.blit(textObject, textLocation.move(px(3), px(3)))
 
 
 if __name__ == "__main__":

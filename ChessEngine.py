@@ -16,7 +16,7 @@ class GameState():
         self.whiteKingLocation = (7,4) #Vị trí vua trắng
         self.blackKingLocation = (0,4) #Vị trí vua đen
         self.noCapturedMoves = 0 #Lịch sử ăn quân và di tốt
-        self.historyBoard = [([r[:] for r in self.board])]
+        self.noCapturedMovesLog = [0]
         self.countPiece = {'p':16, 'R':4, 'B':4, 'N':4, 'Q':2, 'K':2}
         self.inCheck = False #Bị chiếu
         self.pins = [] #Danh sách ghim
@@ -28,6 +28,7 @@ class GameState():
         self.currentCastlingRight = CastleRights(True,True,True,True) #Nhập thành
         self.castleRightsLog = [CastleRights(self.currentCastlingRight.wks, self.currentCastlingRight.bks, 
                                              self.currentCastlingRight.wqs, self.currentCastlingRight.bqs)]
+        self.historyBoard = [self.positionKey()] #Các thế cờ đã qua, dùng để xét lặp thế 3 lần
     # Thực hiện một nước đi trên bàn cờ.
     # Cập nhật bàn cờ với vị trí mới của quân cờ.
     # Thêm nước đi vào lịch sử nước đi.
@@ -36,7 +37,6 @@ class GameState():
         self.board[move.endRow][move.endCol] = move.pieceMoved
         self.board[move.startRow][move.startCol] = "--"
         self.moveLog.append(move)
-        self.historyBoard.append([r[:] for r in self.board])
         if move.pieceCaptured != '--':
             self.countPiece[move.pieceCaptured[1]] -= 1
         # Đảo chiều người chơi.
@@ -88,12 +88,29 @@ class GameState():
             self.noCapturedMoves += 1
         else:
             self.noCapturedMoves = 0
-                    
+        self.noCapturedMovesLog.append(self.noCapturedMoves)
+        # Lưu thế cờ sau khi đã xử lý xong phong cấp, nhập thành, bắt qua đường
+        self.historyBoard.append(self.positionKey())
+
+    # Hai thế cờ giống nhau khi cùng vị trí quân, lượt đi, quyền nhập thành và khả năng bắt tốt qua đường.
+    def positionKey(self):
+        rights = self.currentCastlingRight
+        enPassant = ()
+        if self.enPassantPossible != ():
+            r, c = self.enPassantPossible
+            pawnRow = r + 1 if self.whiteToMove else r - 1
+            pawn = 'wp' if self.whiteToMove else 'bp'
+            if any(0 <= x < 8 and self.board[pawnRow][x] == pawn for x in (c - 1, c + 1)):
+                enPassant = self.enPassantPossible
+        return (tuple(map(tuple, self.board)), self.whiteToMove, enPassant,
+                rights.wks, rights.bks, rights.wqs, rights.bqs)
+
     # Hoàn tác nước đi trước đó.
     def undoMove(self):
         if len(self.moveLog) != 0:
             move = self.moveLog.pop() #Lấy nước đi cuối cùng
-            self.noCapturedMoves -= 1
+            self.noCapturedMovesLog.pop()
+            self.noCapturedMoves = self.noCapturedMovesLog[-1]
             if move.pieceCaptured != '--':
                 self.countPiece[move.pieceCaptured[1]] += 1
             self.historyBoard.pop()
@@ -172,9 +189,10 @@ class GameState():
                 for i in range(len(moves) - 1, -1, -1): #Duyệt từ cuối danh sách lên đầu
                     if moves[i].pieceMoved[1] != 'K':
                         if not (moves[i].endRow, moves[i].endCol) in validSquares:
-                            if moves[i].enPassant:
+                            # Bắt qua đường chỉ hợp lệ khi quân đang chiếu chính là tốt bị bắt
+                            if moves[i].enPassant and (moves[i].startRow, moves[i].endCol) == (checkRow, checkCol):
                                 continue
-                            moves.remove(moves[i])
+                            del moves[i]
             else:
                 self.getKingMoves(kingRow, kingCol, moves)
         else:
@@ -186,9 +204,9 @@ class GameState():
             else:
                 self.staleMate = True
         else:
-            if self.noCapturedMoves == 50:
+            if self.noCapturedMoves >= 100: #50 nước = 100 lượt đi của hai bên
                 self.staleMate = True
-            elif (len(self.historyBoard) >= 9) and self.historyBoard[-1] == self.historyBoard[-5] == self.historyBoard[-9]:
+            elif self.historyBoard[-self.noCapturedMoves - 1:].count(self.historyBoard[-1]) >= 3:
                 self.staleMate = True
             else:
                 self.staleMate = self.missPiece()
@@ -368,7 +386,7 @@ class GameState():
             kingRow, kingCol = self.blackKingLocation
 
         if 0 <= r + moveAmount < 8 and self.board[r + moveAmount][c] == '--':
-            if not piecePinned or pinDirection == (moveAmount, 0): #nếu không bị chặn
+            if not piecePinned or pinDirection in ((1, 0), (-1, 0)): #nếu không bị ghim hoặc bị ghim dọc theo cột
                 moves.append(Move((r, c), (r + moveAmount, c), self.board)) #Tiến 1 bước
                 if r == startRow and self.board[r + 2 * moveAmount][c] == '--': #Tiến 2 bước
                     moves.append(Move((r, c), (r + 2 * moveAmount, c), self.board))
