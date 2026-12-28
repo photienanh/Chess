@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 MOVE_TIME_MS = 1000  # Thời gian nghĩ mỗi nước, tăng lên thì AI mạnh hơn
+THREADS = min(8, max(1, (os.cpu_count() or 2) // 2))  # Số luồng, chừa nửa CPU cho giao diện và ứng dụng khác
 
 _process = None
 _failed = False
@@ -44,6 +45,7 @@ def _start():
                                 text=True, creationflags=flags)
     _send("uci")
     _waitFor("uciok")
+    _send("setoption name Threads value " + str(THREADS))
 
 
 def close():

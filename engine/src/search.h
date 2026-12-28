@@ -1,19 +1,43 @@
 // Alpha-beta (PVS) với bảng băm và các kỹ thuật cắt tỉa quen thuộc.
 #pragma once
 #include "nnue.h"
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <memory>
+#include <thread>
+#ifndef _WIN32
+#include <pthread.h>
+#endif
 constexpr int INF = 32001, MATE = 32000, MATED = 31000, MAXPLY = 128, NOVAL = 32002;
 inline double nowMs() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 enum { B_NONE, B_UPPER, B_LOWER, B_EXACT };
 struct TTEntry { uint32_t key; int16_t score, eval; uint16_t move; uint8_t depth, ageBound; };
+// Bảng băm dùng chung cho mọi luồng, không khoá: ô bị hai luồng ghi chồng lên nhau sẽ lệch khoá nên bị coi là trống.
 struct TT {
-    std::vector<TTEntry> t; uint8_t age = 0;
-    void resize(size_t kb) { t.assign(std::max<size_t>(1024, kb * 1024 / sizeof(TTEntry)), {}); }
-    void clear() { std::fill(t.begin(), t.end(), TTEntry{}); age = 0; }
-    TTEntry& at(U64 k) { return t[(unsigned __int128)k * t.size() >> 64]; }
+    struct Slot { std::atomic<uint32_t> w[3]; };
+    std::unique_ptr<Slot[]> t; size_t n = 0; uint8_t age = 0;
+    void resize(size_t kb) { t.reset(); n = std::max<size_t>(1024, kb * 1024 / sizeof(Slot)); t.reset(new Slot[n]); clear(); }
+    void clear() { for (size_t i = 0; i < n; i++) for (auto& x : t[i].w) x.store(0, std::memory_order_relaxed); age = 0; }
+    Slot& slot(U64 k) const { return t[(unsigned __int128)k * n >> 64]; }
+    TTEntry get(U64 k) const {
+        const Slot& s = slot(k); uint32_t w[3]; for (int i = 0; i < 3; i++) w[i] = s.w[i].load(std::memory_order_relaxed);
+        w[0] ^= w[1] ^ w[2]; TTEntry e; memcpy(&e, w, sizeof e); return e;
+    }
+    void put(U64 k, const TTEntry& e) {
+        Slot& s = slot(k); uint32_t w[3]; memcpy(w, &e, sizeof e); w[0] ^= w[1] ^ w[2];
+        for (int i = 0; i < 3; i++) s.w[i].store(w[i], std::memory_order_relaxed);
+    }
+};
+static_assert(sizeof(TTEntry) == 12 && sizeof(TT::Slot) == 12);
+// Bộ đếm một luồng ghi, luồng khác đọc được.
+struct Counter {
+    std::atomic<U64> v{0};
+    operator U64() const { return v.load(std::memory_order_relaxed); }
+    void operator++(int) { v.store(*this + 1, std::memory_order_relaxed); }
+    void operator=(U64 x) { v.store(x, std::memory_order_relaxed); }
 };
 
 struct Limits { double soft = 1e18, hard = 1e18; U64 softNodes = ~0ULL, hardNodes = ~0ULL; int depth = MAXPLY - 8; bool print = false; };
@@ -23,16 +47,19 @@ inline void initSearch() { for (int d = 1; d < 64; d++) for (int m = 1; m < 64; 
 struct Searcher {
     typedef int16_t PieceTo[12][64];
     struct Stack { Move move, excluded, killer; int eval; PieceTo* cont; };
-    TT tt; U64 nodes = 0; bool stop = false; Limits lim; double t0 = 0;
+    std::shared_ptr<TT> table; TT& tt; Counter nodes; std::atomic<bool> stop{false}; Limits lim; double t0 = 0;
     std::vector<U64> keys; size_t rootKeys = 0;          // khoá các thế cờ đã qua (kể cả ván đấu)
     int16_t hist[2][64][64], capHist[12][64][6]; PieceTo contHist[12][64], contNull;
     int16_t corrP[2][16384], corrN[2][2][16384];
     Stack stk[MAXPLY + 8]; Acc acc[MAXPLY + 8]; Move pv[MAXPLY + 2][MAXPLY + 2]; int pvLen[MAXPLY + 2]; U64 rootNodes[4096 * 16];
     Move best; int bestScore, rootDepth;
+    const std::vector<std::unique_ptr<Searcher>>* team = nullptr; // các luồng tìm cùng, để cộng tổng số nút khi in
 
-    explicit Searcher(size_t kb) { tt.resize(kb); clear(); }
-    void clear() {
-        tt.clear(); memset(hist, 0, sizeof hist); memset(capHist, 0, sizeof capHist); memset(contHist, 0, sizeof contHist);
+    explicit Searcher(size_t kb) : table(std::make_shared<TT>()), tt(*table) { tt.resize(kb); clearHistory(); }
+    explicit Searcher(std::shared_ptr<TT> shared) : table(std::move(shared)), tt(*table) { clearHistory(); }
+    void clear() { tt.clear(); clearHistory(); }
+    void clearHistory() {
+        memset(hist, 0, sizeof hist); memset(capHist, 0, sizeof capHist); memset(contHist, 0, sizeof contHist);
         memset(contNull, 0, sizeof contNull); memset(corrP, 0, sizeof corrP); memset(corrN, 0, sizeof corrN);
     }
     // ---- Đánh giá ----
@@ -70,7 +97,7 @@ struct Searcher {
         if (ptOf(pc) == K && ((from(m) ^ to(m)) & 4)) a.refresh[pc >= 6] = true;
         stk[ply + 4].move = m; stk[ply + 4].cont = &contHist[pc][to(m)];
         keys.push_back(q.key); nodes++;
-        __builtin_prefetch(&tt.at(q.key));
+        __builtin_prefetch(&tt.slot(q.key));
     }
     void checkTime() {
         if (nodes >= lim.hardNodes || ((nodes & 1023) == 0 && nowMs() - t0 >= lim.hard)) stop = true;
@@ -78,10 +105,10 @@ struct Searcher {
     static int toTT(int s, int ply) { return s > MATED ? s + ply : s < -MATED ? s - ply : s; }
     static int fromTT(int s, int ply) { return s > MATED ? s - ply : s < -MATED ? s + ply : s; }
     void store(U64 key, int score, int eval, Move m, int depth, int bound, int ply) {
-        TTEntry& e = tt.at(key); uint32_t k = key;
+        TTEntry e = tt.get(key); uint32_t k = key;
         if (e.key == k && !m) m = e.move;
         if (e.key != k || bound == B_EXACT || depth + 4 > e.depth || (e.ageBound >> 2) != tt.age)
-            e = {k, (int16_t)toTT(score, ply), (int16_t)eval, m, (uint8_t)std::max(depth, 0), uint8_t(tt.age << 2 | bound)};
+            tt.put(key, {k, (int16_t)toTT(score, ply), (int16_t)eval, m, (uint8_t)std::max(depth, 0), uint8_t(tt.age << 2 | bound)});
     }
     static void grav(int16_t& h, int b) { h += b - h * std::abs(b) / 16384; }
     int quietHist(const Position& p, Move m, int ply) {
@@ -111,7 +138,7 @@ struct Searcher {
         if (isDraw(p)) return 0;
         if (ply >= MAXPLY) return p.inCheck() ? 0 : correct(p, rawEval(p, ply));
         bool pvNode = beta - alpha > 1;
-        TTEntry e = tt.at(p.key); bool hit = e.key == (uint32_t)p.key && (e.ageBound & 3); int bound = hit ? e.ageBound & 3 : 0, ts = hit ? fromTT(e.score, ply) : NOVAL;
+        TTEntry e = tt.get(p.key); bool hit = e.key == (uint32_t)p.key && (e.ageBound & 3); int bound = hit ? e.ageBound & 3 : 0, ts = hit ? fromTT(e.score, ply) : NOVAL;
         if (hit && !pvNode && (bound == B_EXACT || (bound == B_LOWER && ts >= beta) || (bound == B_UPPER && ts <= alpha))) return ts;
         int raw = NOVAL, best = -MATE + ply, stand = -INF;
         if (!p.inCheck()) {
@@ -149,7 +176,7 @@ struct Searcher {
             alpha = std::max(alpha, -MATE + ply); beta = std::min(beta, MATE - ply - 1); if (alpha >= beta) return alpha;
         }
         Stack* ss = &stk[ply + 4]; Move excl = ss->excluded; bool chk = p.inCheck();
-        TTEntry e = tt.at(p.key); bool hit = !excl && e.key == (uint32_t)p.key && (e.ageBound & 3);
+        TTEntry e = tt.get(p.key); bool hit = !excl && e.key == (uint32_t)p.key && (e.ageBound & 3);
         int bound = hit ? e.ageBound & 3 : 0, ts = hit ? fromTT(e.score, ply) : NOVAL; Move ttm = hit ? e.move : 0;
         if (root) ttm = best ? best : ttm;
         if (hit && !pvNode && e.depth >= depth && p.half < 90 && (bound == B_EXACT || (bound == B_LOWER && ts >= beta) || (bound == B_UPPER && ts <= alpha))) return ts;
@@ -261,8 +288,11 @@ struct Searcher {
     }
 
     // hist: khoá của các thế trước p trong ván (không gồm p)
-    Move go(const Position& p, const std::vector<U64>& game, const Limits& L) {
-        lim = L; t0 = nowMs(); nodes = 0; stop = false; tt.age = (tt.age + 1) & 63; keys = game; keys.push_back(p.key); rootKeys = game.size();
+    Move go(const Position& p, const std::vector<U64>& game, const Limits& L) { prepare(L); tt.age = (tt.age + 1) & 63; return think(p, game); }
+    void prepare(const Limits& L) { lim = L; t0 = nowMs(); nodes = 0; stop = false; }
+    U64 totalNodes() const { if (!team) return nodes; U64 n = 0; for (auto& s : *team) n += s->nodes; return n; }
+    Move think(const Position& p, const std::vector<U64>& game) {
+        keys = game; keys.push_back(p.key); rootKeys = game.size();
         for (auto& s : stk) s = {0, 0, 0, NOVAL, &contNull};
         memset(rootNodes, 0, sizeof rootNodes); acc[0].ok[0] = acc[0].ok[1] = false; acc[0].refresh[0] = acc[0].refresh[1] = true;
         MoveList l; p.legalMoves(l); best = 0; bestScore = 0; if (!l.n) return 0;
@@ -281,7 +311,8 @@ struct Searcher {
             if (lim.print) {
                 printf("info depth %d score ", d);
                 if (std::abs(s) > MATED) printf("mate %d", s > 0 ? (MATE - s + 1) / 2 : -(MATE + s) / 2); else printf("cp %d", s);
-                printf(" nodes %llu time %d nps %llu pv", (unsigned long long)nodes, (int)ms, (unsigned long long)(nodes / std::max(ms, 0.1) * 1000));
+                U64 total = totalNodes();
+                printf(" nodes %llu time %d nps %llu pv", (unsigned long long)total, (int)ms, (unsigned long long)(total / std::max(ms, 0.1) * 1000));
                 for (int i = 0; i < pvLen[0]; i++) printf(" %s", moveStr(pv[0][i]).c_str());
                 printf("\n"); fflush(stdout);
             }
@@ -292,5 +323,42 @@ struct Searcher {
             }
         }
         return best = done;
+    }
+};
+
+// Luồng có ngăn xếp 8 MB: mặc định của macOS chỉ 512 KB, không đủ cho đệ quy sâu.
+struct Worker {
+    std::function<void()> f;
+#ifdef _WIN32
+    std::thread t;
+    explicit Worker(std::function<void()> g) : f(std::move(g)), t([this] { f(); }) {}
+    ~Worker() { t.join(); }
+#else
+    pthread_t t; bool ok;
+    explicit Worker(std::function<void()> g) : f(std::move(g)) {
+        pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 8 << 20);
+        ok = !pthread_create(&t, &a, [](void* w) -> void* { ((Worker*)w)->f(); return nullptr; }, this); pthread_attr_destroy(&a);
+    }
+    ~Worker() { if (ok) pthread_join(t, nullptr); }
+#endif
+    Worker(const Worker&) = delete;
+};
+
+// Lazy SMP: mọi luồng cùng tìm từ thế gốc và chia sẻ kết quả qua bảng băm; luồng 0 quyết định thời gian và nước đi.
+struct Pool {
+    std::shared_ptr<TT> tt = std::make_shared<TT>(); std::vector<std::unique_ptr<Searcher>> s;
+    explicit Pool(size_t kb) { tt->resize(kb); setThreads(1); }
+    void setThreads(int n) { s.resize(std::min<size_t>(s.size(), n)); while ((int)s.size() < n) s.push_back(std::make_unique<Searcher>(tt)); s[0]->team = &s; }
+    void clear() { tt->clear(); for (auto& x : s) x->clearHistory(); }
+    Move go(const Position& p, const std::vector<U64>& game, Limits L) {
+        const U64 n = s.size();
+        if (L.hardNodes != ~0ULL) { L.softNodes = std::max<U64>(1, L.softNodes / n); L.hardNodes = std::max<U64>(1, L.hardNodes / n); }
+        Limits helper; tt->age = (tt->age + 1) & 63;
+        for (size_t i = 0; i < n; i++) s[i]->prepare(i ? helper : L);
+        std::vector<std::unique_ptr<Worker>> w;
+        for (size_t i = 1; i < n; i++) w.push_back(std::make_unique<Worker>([&, i] { s[i]->think(p, game); }));
+        Move m = s[0]->think(p, game);
+        for (size_t i = 1; i < n; i++) s[i]->stop = true;
+        return m; // w bị huỷ ở đây nên đợi các luồng phụ dừng hẳn
     }
 };

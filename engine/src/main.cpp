@@ -75,15 +75,15 @@ static void bench() {
 static U64 perft(const Position& p, int d) { MoveList l; p.legalMoves(l); if (d <= 1) return l.n; U64 n = 0; for (int i = 0; i < l.n; i++) { Position q = p; q.make(l.m[i]); n += perft(q, d - 1); } return n; }
 
 static void uci() {
-    auto s = std::make_unique<Searcher>(64 << 10); Position p; p.setFen(STARTPOS); std::vector<U64> keys; std::string line; double overhead = 20;
+    Pool pool(64 << 10); Position p; p.setFen(STARTPOS); std::vector<U64> keys; std::string line; double overhead = 20;
     while (std::getline(std::cin, line)) {
         std::istringstream is(line); std::string c; is >> c;
-        if (c == "uci") printf("id name UETChess\nid author photienanh\noption name Hash type spin default 64 min 1 max 4096\noption name Threads type spin default 1 min 1 max 1\noption name EvalFile type string default <embedded>\noption name MoveOverhead type spin default 20 min 0 max 1000\nuciok\n");
+        if (c == "uci") printf("id name UETChess\nid author photienanh\noption name Hash type spin default 64 min 1 max 4096\noption name Threads type spin default 1 min 1 max 256\noption name EvalFile type string default <embedded>\noption name MoveOverhead type spin default 20 min 0 max 1000\nuciok\n");
         else if (c == "isready") printf("readyok\n");
-        else if (c == "ucinewgame") s->clear();
+        else if (c == "ucinewgame") pool.clear();
         else if (c == "setoption") {
             std::string x, name, val; is >> x >> name >> x; std::getline(is, val); if (!val.empty()) val.erase(0, val.find_first_not_of(' '));
-            if (name == "Hash") s->tt.resize((size_t)atoi(val.c_str()) << 10); else if (name == "MoveOverhead") overhead = atoi(val.c_str());
+            if (name == "Hash") pool.tt->resize((size_t)atoi(val.c_str()) << 10); else if (name == "Threads") pool.setThreads(std::clamp(atoi(val.c_str()), 1, 256)); else if (name == "MoveOverhead") overhead = atoi(val.c_str());
             else if (name == "EvalFile" && !loadNetFile(val)) printf("info string cannot load %s\n", val.c_str());
         } else if (c == "position") {
             std::string t, f; is >> t; if (t == "startpos") { f = STARTPOS; is >> t; } else while (is >> t && t != "moves") f += t + " ";
@@ -97,8 +97,8 @@ static void uci() {
                 double T = std::max(1.0, tm[p.stm] - overhead), base = T / (mtg ? std::min(mtg, 25.0) + 1 : 22) + inc[p.stm] * 0.75;
                 L.soft = std::min(base * 0.75, T * 0.5); L.hard = std::min(base * 3.5, T * 0.7);
             }
-            printf("bestmove %s\n", moveStr(s->go(p, keys, L)).c_str());
-        } else if (c == "eval") { s->acc[0].ok[0] = s->acc[0].ok[1] = false; s->acc[0].refresh[0] = s->acc[0].refresh[1] = true; printf("%d\n", s->rawEval(p, 0)); }
+            printf("bestmove %s\n", moveStr(pool.go(p, keys, L)).c_str());
+        } else if (c == "eval") { auto& s = pool.s[0]; s->acc[0].ok[0] = s->acc[0].ok[1] = false; s->acc[0].refresh[0] = s->acc[0].refresh[1] = true; printf("%d\n", s->rawEval(p, 0)); }
         else if (c == "quit") break;
         fflush(stdout);
     }
