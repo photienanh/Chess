@@ -57,7 +57,7 @@ jobs:
           # Sửa search hoặc đổi mạng thì cập nhật số này (engine/uetchess bench).
           out=$(engine/uetchess bench | tr -d '\r')
           echo "$out"
-          grep -q '^342489 nodes ' <<< "$out"
+          grep -q '^358894 nodes ' <<< "$out"
 
       - name: Install Python packages
         run: python -m pip install pygame-ce pyinstaller
