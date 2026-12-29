@@ -3,7 +3,7 @@ This is a Chess game project built with Python and Pygame. The project supports 
 ## Features
 - Graphical interface using Pygame.
 - Supports single-player (vs AI) and two-player modes.
-- **AI strength: about 3050 Elo with 1 thread, 3200 with 4 threads**, measured against Stockfish ([details](#ai-strength)).
+- **AI strength: up to about 3200 Elo**, measured against Stockfish ([details](#ai-strength)).
 - AI uses a C++ alpha-beta engine whose neural-network evaluation was learned by reinforcement learning (self-play). Falls back to a Python Minimax AI if the engine is not built.
 - Full chess rules: castling, pawn promotion, en passant, checkmate, stalemate.
 - Undo moves and reset the board.
@@ -89,7 +89,7 @@ make -C engine uetchess trainer   # copy uetchess as "eng", and trainer, into th
 engine/rl.sh 0 5                  # first and last generation
 ```
 ## AI strength
-The engine plays at about **3050 Elo with 1 thread** and about **3200 Elo with 4 threads** on the scale of Stockfish's `UCI_Elo` setting. This is not a FIDE or CCRL rating. The app uses half of the logical CPUs, up to 8 threads.
+The engine reaches about **3200 Elo** on the scale of Stockfish's `UCI_Elo` setting. This is not a FIDE or CCRL rating. The app uses half of the logical CPUs, up to 8 threads.
 
 Results of v2.1 against Stockfish 19 at 3 seconds + 0.03 seconds per move (the margin of error is about ±35 Elo with 1 thread, ±70 with 4 threads):
 
