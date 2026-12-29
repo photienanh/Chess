@@ -3,7 +3,7 @@ This is a Chess game project built with Python and Pygame. The project supports 
 ## Features
 - Graphical interface using Pygame.
 - Supports single-player (vs AI) and two-player modes.
-- **AI strength: about 3000 Elo**, measured against Stockfish ([details](#ai-strength)).
+- **AI strength: about 3050 Elo with 1 thread, 3200 with 4 threads**, measured against Stockfish ([details](#ai-strength)).
 - AI uses a C++ alpha-beta engine whose neural-network evaluation was learned by reinforcement learning (self-play). Falls back to a Python Minimax AI if the engine is not built.
 - Full chess rules: castling, pawn promotion, en passant, checkmate, stalemate.
 - Undo moves and reset the board.
@@ -89,14 +89,17 @@ make -C engine uetchess trainer   # copy uetchess as "eng", and trainer, into th
 engine/rl.sh 0 5                  # first and last generation
 ```
 ## AI strength
-The engine plays at about **3000 Elo** on the scale of Stockfish's `UCI_Elo` setting. This is not a FIDE or CCRL rating. Results of 100 games per level (`engine/elo.sh`):
+The engine plays at about **3050 Elo with 1 thread** and about **3200 Elo with 4 threads** on the scale of Stockfish's `UCI_Elo` setting. This is not a FIDE or CCRL rating. The app uses half of the logical CPUs, up to 8 threads.
 
-| Stockfish `UCI_Elo` | Win | Draw | Loss | Score |
-|---|---|---|---|---|
-| 2500 | 97 | 1 | 2 | 97.5% |
-| 2800 | 66 | 7 | 27 | 69.5% |
-| 3000 | 45 | 17 | 38 | 53.5% |
-| 3190 | 19 | 24 | 57 | 31.0% |
+Results of v2.1 against Stockfish 19 at 3 seconds + 0.03 seconds per move (the margin of error is about ±35 Elo with 1 thread, ±70 with 4 threads):
+
+| Threads | Stockfish `UCI_Elo` | Games | Win | Draw | Loss | Score |
+|---|---|---|---|---|---|---|
+| 1 | 2500 | 100 | 93 | 2 | 5 | 94.0% |
+| 1 | 2800 | 100 | 73 | 8 | 19 | 77.0% |
+| 1 | 3000 | 100 | 46 | 20 | 34 | 56.0% |
+| 1 | 3190 | 240 | 62 | 41 | 137 | 34.4% |
+| 4 | 3190 | 100 | 47 | 12 | 41 | 53.0% |
 ## Contribution
 Contributions are welcome! To contribute:
 - Fork the repository.
